@@ -7,7 +7,7 @@ export interface PlannedSet {
 export interface RoutineExercise {
   id: string;
   name: string;
-  image?: Blob;
+  image?: string;
   restBetweenSetsSeconds: number;
   restAfterExerciseSeconds: number;
   sets: PlannedSet[];
@@ -33,7 +33,7 @@ export interface LoggedSet {
 export interface SessionExercise {
   routineExerciseId: string;
   name: string;
-  image?: Blob;
+  image?: string;
   restBetweenSetsSeconds: number;
   restAfterExerciseSeconds: number;
   sets: LoggedSet[];
