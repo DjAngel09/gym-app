@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { AuthProvider } from "@/components/providers/auth-provider";
+import { MuiProvider } from "@/components/providers/mui-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Forma — Entrenamiento personal",
   description:
-    "Crea tus rutinas, registra tus sesiones y sigue tu progreso. Tus datos se guardan en tu dispositivo.",
+    "Crea tus rutinas, registra tus sesiones y sigue tu progreso con tu cuenta de Forma.",
   applicationName: "Forma",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -35,7 +37,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
-      <body>{children}</body>
+      <body>
+        <MuiProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </MuiProvider>
+      </body>
     </html>
   );
 }

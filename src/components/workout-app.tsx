@@ -1,6 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { AppButton } from "@/components/atoms/app-button";
+import { AppIcon as Icon, type IconName } from "@/components/atoms/app-icon";
+import { PageHeading } from "@/components/molecules/page-heading";
+import { StatCard } from "@/components/molecules/stat-card";
+import { SignInScreen } from "@/components/organisms/sign-in-screen";
+import { useAuth } from "@/components/providers/auth-provider";
 import {
   useCallback,
   useEffect,
@@ -9,19 +15,19 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import {
   deleteSession,
   deleteRoutine as deleteRoutineFromDb,
-  exportLocalData,
+  exportUserData,
   getActiveSession,
   getRoutines,
   getSavedSessions,
-  importLocalData,
+  importUserData,
   saveRoutine as saveRoutineToDb,
   saveSession,
-} from "@/lib/local-db";
+} from "@/lib/firestore-db";
+import { imageFileToDataUrl } from "@/lib/image-data";
 import type {
   LoggedSet,
   PlannedSet,
@@ -31,26 +37,6 @@ import type {
 } from "@/lib/workout-types";
 
 type Screen = "home" | "routines" | "progress" | "training";
-type IconName =
-  | "home"
-  | "calendar"
-  | "chart"
-  | "play"
-  | "plus"
-  | "arrow"
-  | "clock"
-  | "check"
-  | "edit"
-  | "trash"
-  | "close"
-  | "dumbbell"
-  | "download"
-  | "upload"
-  | "bell"
-  | "wifi"
-  | "image"
-  | "chevron";
-
 const WEEKDAYS = [
   "Lunes",
   "Martes",
@@ -109,136 +95,22 @@ function notifyRestComplete() {
   }
 }
 
-function Icon({
-  name,
-  size = 20,
-}: {
-  name: IconName;
-  size?: number;
-}) {
-  const common = {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.8,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true as const,
-  };
-
-  const paths: Record<IconName, ReactNode> = {
-    home: (
-      <>
-        <path d="m3 10 9-7 9 7" />
-        <path d="M5 9v11h14V9M9 20v-6h6v6" />
-      </>
-    ),
-    calendar: (
-      <>
-        <rect x="3" y="5" width="18" height="16" rx="2" />
-        <path d="M16 3v4M8 3v4M3 10h18" />
-      </>
-    ),
-    chart: (
-      <>
-        <path d="M4 19V5M4 19h17" />
-        <path d="m7 15 4-4 3 2 6-7" />
-        <path d="M16 6h4v4" />
-      </>
-    ),
-    play: <path d="m8 5 11 7-11 7V5Z" />,
-    plus: <path d="M12 5v14M5 12h14" />,
-    arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
-    clock: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" />
-      </>
-    ),
-    check: <path d="m5 12 4 4L19 6" />,
-    edit: (
-      <>
-        <path d="m14 5 5 5M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />
-      </>
-    ),
-    trash: (
-      <>
-        <path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3" />
-      </>
-    ),
-    close: <path d="m6 6 12 12M18 6 6 18" />,
-    dumbbell: (
-      <>
-        <path d="M6 9v6M3 10v4M18 9v6M21 10v4M6 12h12" />
-      </>
-    ),
-    download: (
-      <>
-        <path d="M12 3v12m-5-5 5 5 5-5" />
-        <path d="M5 17v4h14v-4" />
-      </>
-    ),
-    upload: (
-      <>
-        <path d="M12 16V4m-5 5 5-5 5 5" />
-        <path d="M5 17v4h14v-4" />
-      </>
-    ),
-    bell: (
-      <>
-        <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-        <path d="M10 21h4" />
-      </>
-    ),
-    wifi: (
-      <>
-        <path d="M5 9a11 11 0 0 1 14 0M8 12a6.5 6.5 0 0 1 8 0m-5 4h.01" />
-        <circle cx="12" cy="19" r="1" />
-      </>
-    ),
-    image: (
-      <>
-        <rect x="3" y="4" width="18" height="16" rx="2" />
-        <circle cx="8.5" cy="9" r="1.5" />
-        <path d="m21 15-5-5L5 20" />
-      </>
-    ),
-    chevron: <path d="m9 18 6-6-6-6" />,
-  };
-
-  return <svg {...common}>{paths[name]}</svg>;
-}
-
-function useBlobUrl(blob?: Blob): string {
-  const [url, setUrl] = useState("");
-
-  useEffect(() => {
-    if (!blob) {
-      const frame = window.requestAnimationFrame(() => setUrl(""));
-      return () => window.cancelAnimationFrame(frame);
-    }
-
-    const objectUrl = URL.createObjectURL(blob);
-    const frame = window.requestAnimationFrame(() => setUrl(objectUrl));
-    return () => {
-      window.cancelAnimationFrame(frame);
-      URL.revokeObjectURL(objectUrl);
-    };
-  }, [blob]);
-
-  return url;
-}
-
 export function WorkoutApp() {
+  const {
+    user,
+    loading: authLoading,
+    configured,
+    initializationError,
+    signInWithGoogle,
+    signOut,
+  } = useAuth();
   const [screen, setScreen] = useState<Screen>("home");
   const [routines, setRoutines] = useState<WorkoutRoutine[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [activeSession, setActiveSession] = useState<WorkoutSession | null>(
     null,
   );
-  const [loading, setLoading] = useState(true);
+  const [dataUserId, setDataUserId] = useState<string | null>(null);
   const [storageError, setStorageError] = useState("");
   const [toast, setToast] = useState("");
   const [editingRoutine, setEditingRoutine] = useState<WorkoutRoutine | null>(
@@ -258,11 +130,17 @@ export function WorkoutApp() {
   );
 
   useEffect(() => {
-    let mounted = true;
+    if (authLoading || !user) return;
 
-    Promise.all([getRoutines(), getSavedSessions(), getActiveSession()])
+    let mounted = true;
+    Promise.all([
+      getRoutines(user.uid),
+      getSavedSessions(user.uid),
+      getActiveSession(user.uid),
+    ])
       .then(([savedRoutines, savedSessions, savedActiveSession]) => {
         if (!mounted) return;
+        setStorageError("");
         setRoutines(savedRoutines);
         setSessions(savedSessions);
         setActiveSession(savedActiveSession ?? null);
@@ -272,18 +150,18 @@ export function WorkoutApp() {
           setStorageError(
             error instanceof Error
               ? error.message
-              : "No se pudieron cargar tus datos locales.",
+              : "No se pudieron cargar tus datos de Firestore.",
           );
         }
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (mounted) setDataUserId(user.uid);
       });
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const initializeBrowserState = () => {
@@ -331,46 +209,65 @@ export function WorkoutApp() {
     return () => window.clearInterval(interval);
   }, [activeSession?.restEndsAt]);
 
-  const saveActiveSession = useCallback((next: WorkoutSession) => {
-    setActiveSession(next);
-    saveSession(next).catch((error: unknown) => {
-      setStorageError(
-        error instanceof Error
-          ? error.message
-          : "No se pudo guardar la sesión en este dispositivo.",
-      );
-    });
-  }, []);
+  const saveActiveSession = useCallback(
+    (next: WorkoutSession) => {
+      if (!user) {
+        setStorageError("Inicia sesión para guardar tu entrenamiento.");
+        return;
+      }
+      setActiveSession(next);
+      saveSession(user.uid, next).catch((error: unknown) => {
+        setStorageError(
+          error instanceof Error
+            ? error.message
+            : "No se pudo guardar la sesión en Firestore.",
+        );
+      });
+    },
+    [user],
+  );
 
   const completeSession = useCallback(
     (session: WorkoutSession, status: "completed" | "incomplete" = "completed") => {
+      if (!user) {
+        setStorageError("Inicia sesión para guardar tu entrenamiento.");
+        return;
+      }
       const finished: WorkoutSession = {
         ...session,
         status,
         finishedAt: Date.now(),
         restEndsAt: undefined,
+        exercises: session.exercises.map((exercise) => {
+          const savedExercise = { ...exercise };
+          delete savedExercise.image;
+          return savedExercise;
+        }),
       };
-      setActiveSession(null);
-      saveSession(finished).catch((error: unknown) => {
-        setStorageError(
-          error instanceof Error
-            ? error.message
-            : "No se pudo guardar la sesión.",
-        );
-      });
-      setSessions((current) =>
-        [finished, ...current.filter((item) => item.id !== finished.id)].sort(
-          (left, right) => right.startedAt - left.startedAt,
-        ),
-      );
-      setScreen(status === "completed" ? "progress" : "home");
-      setToast(
-        status === "completed"
-          ? "Entrenamiento guardado en tu historial."
-          : "Sesión parcial guardada en tu historial.",
-      );
+      saveSession(user.uid, finished)
+        .then(() => {
+          setActiveSession(null);
+          setSessions((current) =>
+            [finished, ...current.filter((item) => item.id !== finished.id)].sort(
+              (left, right) => right.startedAt - left.startedAt,
+            ),
+          );
+          setScreen(status === "completed" ? "progress" : "home");
+          setToast(
+            status === "completed"
+              ? "Entrenamiento guardado en tu historial."
+              : "Sesión parcial guardada en tu historial.",
+          );
+        })
+        .catch((error: unknown) => {
+          setStorageError(
+            error instanceof Error
+              ? error.message
+              : "No se pudo guardar la sesión en Firestore.",
+          );
+        });
     },
-    [],
+    [user],
   );
 
   const advanceAfterRest = useCallback(
@@ -423,8 +320,9 @@ export function WorkoutApp() {
   }, [toast]);
 
   const persistRoutine = async (routine: WorkoutRoutine) => {
+    if (!user) throw new Error("Inicia sesión para guardar tus rutinas.");
     try {
-      await saveRoutineToDb(routine);
+      await saveRoutineToDb(user.uid, routine);
       setRoutines((current) => {
         const next = current.filter((item) => item.id !== routine.id);
         next.push(routine);
@@ -435,18 +333,22 @@ export function WorkoutApp() {
         );
       });
       setEditingRoutine(null);
-      setToast("Rutina guardada en este dispositivo.");
+      setToast("Rutina guardada en tu cuenta.");
     } catch (error) {
       setStorageError(
         error instanceof Error
           ? error.message
-          : "No se pudo guardar la rutina.",
+          : "No se pudo guardar la rutina en Firestore.",
       );
       throw error;
     }
   };
 
   const removeRoutine = async (routine: WorkoutRoutine) => {
+    if (!user) {
+      setStorageError("Inicia sesión para administrar tus rutinas.");
+      return;
+    }
     if (
       !window.confirm(
         `¿Eliminar la rutina "${routine.name}"? El historial de entrenamientos no se borrará.`,
@@ -456,7 +358,7 @@ export function WorkoutApp() {
     }
 
     try {
-      await deleteRoutineFromDb(routine.id);
+      await deleteRoutineFromDb(user.uid, routine.id);
       setRoutines((current) =>
         current.filter((item) => item.id !== routine.id),
       );
@@ -583,8 +485,9 @@ export function WorkoutApp() {
     if (!window.confirm(confirmation)) return;
 
     if (completedSets === 0) {
+      if (!user) return;
       setActiveSession(null);
-      deleteSession(activeSession.id).catch((error: unknown) => {
+      deleteSession(user.uid, activeSession.id).catch((error: unknown) => {
         setStorageError(
           error instanceof Error
             ? error.message
@@ -612,8 +515,12 @@ export function WorkoutApp() {
   };
 
   const downloadBackup = async () => {
+    if (!user) {
+      setStorageError("Inicia sesión para respaldar tus datos.");
+      return;
+    }
     try {
-      const file = await exportLocalData();
+      const file = await exportUserData(user.uid);
       const url = URL.createObjectURL(file);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -633,18 +540,23 @@ export function WorkoutApp() {
   const restoreBackup = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!window.confirm("Restaurar reemplazará los datos locales actuales. ¿Continuar?")) {
+    if (!user) {
+      setStorageError("Inicia sesión para restaurar tus datos.");
+      event.target.value = "";
+      return;
+    }
+    if (!window.confirm("Restaurar reemplazará los datos actuales de tu cuenta. ¿Continuar?")) {
       event.target.value = "";
       return;
     }
 
     try {
-      await importLocalData(file);
+      await importUserData(user.uid, file);
       const [savedRoutines, savedSessions, savedActiveSession] =
         await Promise.all([
-          getRoutines(),
-          getSavedSessions(),
-          getActiveSession(),
+          getRoutines(user.uid),
+          getSavedSessions(user.uid),
+          getActiveSession(user.uid),
         ]);
       setRoutines(savedRoutines);
       setSessions(savedSessions);
@@ -658,6 +570,16 @@ export function WorkoutApp() {
       );
     } finally {
       event.target.value = "";
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+    } catch (error) {
+      setStorageError(
+        error instanceof Error ? error.message : "No se pudo cerrar la sesión.",
+      );
     }
   };
 
@@ -686,7 +608,28 @@ export function WorkoutApp() {
     });
   };
 
-  if (loading || !currentDate) {
+  if (authLoading) {
+    return (
+      <main className="loading-screen">
+        <div className="loading-mark">
+          <Icon name="dumbbell" size={28} />
+        </div>
+        <p>Comprobando tu cuenta...</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <SignInScreen
+        configured={configured}
+        initializationError={initializationError}
+        onSignIn={signInWithGoogle}
+      />
+    );
+  }
+
+  if (dataUserId !== user.uid || !currentDate) {
     return (
       <main className="loading-screen">
         <div className="loading-mark">
@@ -745,11 +688,11 @@ export function WorkoutApp() {
             <Icon name={isOnline ? "wifi" : "wifi"} size={17} />
           </div>
           <div>
-            <strong>{isOnline ? "Tus datos son privados" : "Modo sin conexión"}</strong>
+            <strong>{isOnline ? "Cuenta sincronizada" : "Sin conexión"}</strong>
             <span>
               {isOnline
-                ? "Guardados solo en este dispositivo"
-                : "Puedes seguir entrenando"}
+                ? "Rutinas y progreso en Firestore"
+                : "Conéctate para cargar o guardar cambios"}
             </span>
           </div>
           <span
@@ -757,17 +700,17 @@ export function WorkoutApp() {
             aria-label={isOnline ? "Con conexión" : "Sin conexión"}
           />
         </div>
-        <button className="backup-button" onClick={downloadBackup}>
+        <AppButton className="backup-button" onClick={downloadBackup}>
           <Icon name="download" size={17} />
           Descargar respaldo
-        </button>
-        <button
+        </AppButton>
+        <AppButton
           className="backup-button"
           onClick={() => backupInputRef.current?.click()}
         >
           <Icon name="upload" size={17} />
           Restaurar respaldo
-        </button>
+        </AppButton>
         <input
           ref={backupInputRef}
           type="file"
@@ -776,14 +719,21 @@ export function WorkoutApp() {
           hidden
         />
         <div className="sidebar-footer">
-          <span className="avatar">T</span>
+          <span className="avatar">
+            {(user.displayName ?? user.email ?? "F").slice(0, 1).toUpperCase()}
+          </span>
           <span>
-            <strong>Tu entrenamiento</strong>
-            <small>Perfil local</small>
+            <strong>{user.displayName ?? "Tu cuenta"}</strong>
+            <small>{user.email}</small>
           </span>
-          <span className="local-lock" title="Datos guardados localmente">
-            ◆
-          </span>
+          <AppButton
+            className="backup-button"
+            aria-label="Cerrar sesión"
+            title="Cerrar sesión"
+            onClick={handleSignOut}
+          >
+            <Icon name="logout" size={17} />
+          </AppButton>
         </div>
       </aside>
 
@@ -798,7 +748,7 @@ export function WorkoutApp() {
           <div className="topbar-context">
             <span className="connection-indicator">
               <span className={`status-dot ${isOnline ? "status-dot-online" : ""}`} />
-              {isOnline ? "Guardado en tu dispositivo" : "Sin conexión"}
+              {isOnline ? "Sincronizado con Firestore" : "Sin conexión"}
             </span>
           </div>
           <div className="topbar-date">
@@ -816,17 +766,17 @@ export function WorkoutApp() {
         {storageError && (
           <div className="error-banner" role="alert">
             <span>{storageError}</span>
-            <button
+            <AppButton
               aria-label="Cerrar mensaje"
               onClick={() => setStorageError("")}
             >
               <Icon name="close" size={17} />
-            </button>
+            </AppButton>
           </div>
         )}
 
         {activeSession && screen !== "training" && (
-          <button
+          <AppButton
             className="resume-banner"
             onClick={() => setScreen("training")}
           >
@@ -838,7 +788,7 @@ export function WorkoutApp() {
               <small>{activeSession.routineName} · continúa donde lo dejaste</small>
             </span>
             <Icon name="arrow" size={18} />
-          </button>
+          </AppButton>
         )}
 
         {screen === "home" && (
@@ -894,7 +844,7 @@ export function WorkoutApp() {
         <footer className="page-footer">
           <span>FORMA · TU PROGRESO, A TU RITMO</span>
           <span>
-            <span className="footer-lock">◆</span> Tus datos permanecen en este dispositivo
+            <span className="footer-lock">◆</span> Tus datos están protegidos por tu cuenta
           </span>
         </footer>
       </main>
@@ -976,37 +926,14 @@ function NavButton({
   compact?: boolean;
 }) {
   return (
-    <button
+    <AppButton
       className={`nav-button ${active ? "nav-button-active" : ""} ${compact ? "nav-button-compact" : ""}`}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
     >
       <Icon name={icon} size={19} />
       <span>{label}</span>
-    </button>
-  );
-}
-
-function PageHeading({
-  eyebrow,
-  title,
-  description,
-  action,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="page-heading">
-      <div>
-        <div className="eyebrow">{eyebrow}</div>
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
-      </div>
-      {action && <div className="heading-action">{action}</div>}
-    </div>
+    </AppButton>
   );
 }
 
@@ -1058,13 +985,13 @@ function Dashboard({
         title="Tu entrenamiento, a tu ritmo."
         description="Cada sesión cuenta. Hoy es un buen día para avanzar."
         action={
-          <button
+          <AppButton
             className="button button-primary"
             onClick={() => onCreateRoutine(todayIndex)}
           >
             <Icon name="plus" size={17} />
             Nueva rutina
-          </button>
+          </AppButton>
         }
       />
 
@@ -1079,9 +1006,9 @@ function Dashboard({
             Registra lo que haces hoy. Tu progreso se construye repetición a
             repetición.
           </p>
-          <button className="hero-link" onClick={onGoToProgress}>
+          <AppButton className="hero-link" onClick={onGoToProgress}>
             Ver mi progreso <Icon name="arrow" size={16} />
-          </button>
+          </AppButton>
         </div>
         <div className="hero-art" aria-hidden="true">
           <div className="hero-ring hero-ring-one" />
@@ -1127,9 +1054,9 @@ function Dashboard({
               <div className="eyebrow">TU PLAN SEMANAL</div>
               <h2>Hoy · {WEEKDAYS[todayIndex]}</h2>
             </div>
-            <button className="text-button" onClick={onGoToRoutines}>
+            <AppButton className="text-button" onClick={onGoToRoutines}>
               Ver semana <Icon name="arrow" size={15} />
-            </button>
+            </AppButton>
           </div>
 
           {todayRoutines.length > 0 ? (
@@ -1154,20 +1081,20 @@ function Dashboard({
                       series
                     </span>
                   </div>
-                  <button
+                  <AppButton
                     className="icon-button edit-routine-button"
                     aria-label={`Editar ${routine.name}`}
                     onClick={() => onEditRoutine(routine)}
                   >
                     <Icon name="edit" size={17} />
-                  </button>
-                  <button
+                  </AppButton>
+                  <AppButton
                     className="button button-dark"
                     onClick={() => onStartWorkout(routine)}
                   >
                     <Icon name="play" size={15} />
                     Iniciar
-                  </button>
+                  </AppButton>
                 </article>
               ))}
             </div>
@@ -1180,13 +1107,13 @@ function Dashboard({
                 <strong>Tu día todavía está libre</strong>
                 <p>Crea una rutina o revisa los otros días de la semana.</p>
               </div>
-              <button
+              <AppButton
                 className="button button-outline"
                 onClick={() => onCreateRoutine(todayIndex)}
               >
                 <Icon name="plus" size={16} />
                 Crear rutina
-              </button>
+              </AppButton>
             </div>
           )}
 
@@ -1207,9 +1134,9 @@ function Dashboard({
                   ]}
                 </strong>
               </span>
-              <button className="text-button" onClick={onGoToRoutines}>
+              <AppButton className="text-button" onClick={onGoToRoutines}>
                 Ajustar plan
-              </button>
+              </AppButton>
             </div>
           )}
         </div>
@@ -1221,13 +1148,13 @@ function Dashboard({
               <h2>Actividad</h2>
             </div>
             {sessions.length > 0 && (
-              <button
+              <AppButton
                 className="icon-button subtle-icon"
                 aria-label="Ver todo el progreso"
                 onClick={onGoToProgress}
               >
                 <Icon name="arrow" size={17} />
-              </button>
+              </AppButton>
             )}
           </div>
           {lastSession ? (
@@ -1267,7 +1194,7 @@ function Dashboard({
           )}
           <div className="activity-footer">
             <span className="activity-footer-mark">✳</span>
-            <span>Tu historial se guarda solo en este dispositivo.</span>
+            <span>Tu historial se guarda en tu cuenta de Forma.</span>
           </div>
         </aside>
       </section>
@@ -1278,9 +1205,9 @@ function Dashboard({
             <div className="eyebrow">RITMO SEMANAL</div>
             <h2>Tu semana, en movimiento</h2>
           </div>
-          <button className="text-button" onClick={onGoToRoutines}>
+          <AppButton className="text-button" onClick={onGoToRoutines}>
             Editar semana <Icon name="arrow" size={15} />
-          </button>
+          </AppButton>
         </div>
         <div className="week-strip">
           {WEEKDAYS.map((day, index) => {
@@ -1288,7 +1215,7 @@ function Dashboard({
               (routine) => routine.dayOfWeek === index,
             );
             return (
-              <button
+              <AppButton
                 className={`week-day ${index === todayIndex ? "week-day-today" : ""}`}
                 key={day}
                 onClick={() =>
@@ -1310,43 +1237,12 @@ function Dashboard({
                     </span>
                   )}
                 </span>
-              </button>
+              </AppButton>
             );
           })}
         </div>
       </section>
     </div>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  accent,
-  footnote,
-}: {
-  icon: IconName;
-  label: string;
-  value: string;
-  accent: "mint" | "blue" | "orange";
-  footnote: string;
-}) {
-  return (
-    <article className="stat-card">
-      <div className="stat-card-top">
-        <span className={`stat-icon stat-icon-${accent}`}>
-          <Icon name={icon} size={18} />
-        </span>
-        <span className="stat-period">ESTA SEMANA</span>
-      </div>
-      <div className="stat-value">{value}</div>
-      <div className="stat-label">{label}</div>
-      <div className="stat-footnote">
-        <span className={`stat-footnote-dot stat-footnote-${accent}`} />
-        {footnote}
-      </div>
-    </article>
   );
 }
 
@@ -1374,15 +1270,15 @@ function RoutinesView({
       <PageHeading
         eyebrow="PLAN PERSONAL"
         title="Mis rutinas"
-        description="Organiza tus ejercicios a tu manera. Todo se guarda en tu dispositivo."
+        description="Organiza tus ejercicios a tu manera. Todo se guarda en tu cuenta."
         action={
-          <button
+          <AppButton
             className="button button-primary"
             onClick={() => onCreateRoutine(weekdayIndex(currentDate))}
           >
             <Icon name="plus" size={17} />
             Crear rutina
-          </button>
+          </AppButton>
         }
       />
       <div className="routine-intro-strip">
@@ -1393,7 +1289,7 @@ function RoutinesView({
           <strong>Tu semana, tus reglas.</strong> Añade ejercicios sin catálogo,
           define tus series y ajusta los descansos.
         </p>
-        <span className="local-badge">SOLO LOCAL</span>
+        <span className="local-badge">TU CUENTA</span>
       </div>
 
       <div className="routine-days-list">
@@ -1440,32 +1336,32 @@ function RoutinesView({
                         </span>
                       </div>
                       <div className="routine-list-actions">
-                        <button
+                        <AppButton
                           className="icon-button"
                           aria-label={`Editar ${routine.name}`}
                           onClick={() => onEditRoutine(routine)}
                         >
                           <Icon name="edit" size={17} />
-                        </button>
-                        <button
+                        </AppButton>
+                        <AppButton
                           className="icon-button icon-button-danger"
                           aria-label={`Eliminar ${routine.name}`}
                           onClick={() => onDeleteRoutine(routine)}
                         >
                           <Icon name="trash" size={17} />
-                        </button>
-                        <button
+                        </AppButton>
+                        <AppButton
                           className="button button-dark"
                           onClick={() => onStartWorkout(routine)}
                         >
                           <Icon name="play" size={15} />
                           Iniciar
-                        </button>
+                        </AppButton>
                       </div>
                     </article>
                   ))
                 ) : (
-                  <button
+                  <AppButton
                     className="add-routine-row"
                     onClick={() => onCreateRoutine(index)}
                   >
@@ -1473,7 +1369,7 @@ function RoutinesView({
                       <Icon name="plus" size={17} />
                     </span>
                     Añadir una rutina para {day.toLowerCase()}
-                  </button>
+                  </AppButton>
                 )}
               </div>
             </section>
@@ -1493,13 +1389,13 @@ function RoutinesView({
               Añade los ejercicios que ya conoces, define tus series y deja que
               Forma registre cada avance.
             </p>
-            <button
+            <AppButton
               className="button button-primary"
               onClick={() => onCreateRoutine(weekdayIndex(currentDate))}
             >
               <Icon name="plus" size={17} />
               Crear mi primera rutina
-            </button>
+            </AppButton>
           </div>
         </div>
       )}
@@ -1508,22 +1404,22 @@ function RoutinesView({
           <Icon name="download" size={18} />
         </div>
         <div>
-          <div className="eyebrow">TUS DATOS LOCALES</div>
+          <div className="eyebrow">TUS DATOS EN LA NUBE</div>
           <h2>Respalda tu progreso</h2>
           <p>
             Descarga una copia de tus rutinas, sesiones e imágenes para
-            conservarla o restaurarla en este dispositivo.
+            conservarla o restaurarla en tu cuenta.
           </p>
         </div>
         <div className="backup-section-actions">
-          <button className="button button-outline" onClick={onRestoreBackup}>
+          <AppButton className="button button-outline" onClick={onRestoreBackup}>
             <Icon name="upload" size={15} />
             Restaurar
-          </button>
-          <button className="button button-dark" onClick={onExportBackup}>
+          </AppButton>
+          <AppButton className="button button-dark" onClick={onExportBackup}>
             <Icon name="download" size={15} />
             Descargar
-          </button>
+          </AppButton>
         </div>
       </section>
     </div>
@@ -1551,7 +1447,7 @@ function TrainingView({
 }) {
   const currentExercise = session.exercises[session.currentExerciseIndex];
   const currentSet = currentExercise?.sets[session.currentSetIndex];
-  const exerciseImageUrl = useBlobUrl(currentExercise?.image);
+  const exerciseImageUrl = currentExercise?.image ?? "";
   const completedSets = session.exercises.reduce(
     (total, exercise) =>
       total + exercise.sets.filter((set) => set.completed).length,
@@ -1574,9 +1470,9 @@ function TrainingView({
         title={session.routineName}
         description="Registra cada serie. Tu progreso se guarda automáticamente."
         action={
-          <button className="button button-quiet" onClick={onAbandon}>
+          <AppButton className="button button-quiet" onClick={onAbandon}>
             Terminar sesión
-          </button>
+          </AppButton>
         }
       />
 
@@ -1627,17 +1523,17 @@ function TrainingView({
           </div>
           <div className="rest-actions">
             {notificationPermission !== "granted" && (
-              <button
+              <AppButton
                 className="button button-light"
                 onClick={onEnableNotifications}
               >
                 <Icon name="bell" size={16} />
                 Activar aviso
-              </button>
+              </AppButton>
             )}
-            <button className="text-button rest-skip" onClick={onFinishRest}>
+            <AppButton className="text-button rest-skip" onClick={onFinishRest}>
               Saltar descanso <Icon name="arrow" size={15} />
-            </button>
+            </AppButton>
           </div>
           <div className="rest-note">
             <Icon name="clock" size={15} />
@@ -1752,10 +1648,10 @@ function TrainingView({
               </div>
             ))}
           </div>
-          <button className="button button-primary complete-set-button" onClick={onCompleteSet}>
+          <AppButton className="button button-primary complete-set-button" onClick={onCompleteSet}>
             <Icon name="check" size={18} />
             Registrar serie y descansar
-          </button>
+          </AppButton>
         </section>
       )}
 
@@ -1769,7 +1665,7 @@ function TrainingView({
             Puedes salir y volver; tu entrenamiento seguirá donde lo dejaste.
           </span>
         </div>
-        <span className="local-badge">EN ESTE DISPOSITIVO</span>
+        <span className="local-badge">EN TU CUENTA</span>
       </section>
     </div>
   );
@@ -1792,9 +1688,9 @@ function EmptyTraining({ onGoHome }: { onGoHome: () => void }) {
           Cuando inicies un entrenamiento, podrás registrar cada serie y cada
           descanso.
         </p>
-        <button className="button button-primary" onClick={onGoHome}>
+        <AppButton className="button button-primary" onClick={onGoHome}>
           Volver al resumen <Icon name="arrow" size={16} />
-        </button>
+        </AppButton>
       </div>
     </div>
   );
@@ -1900,18 +1796,18 @@ function ProgressView({
               <Icon name="chevron" size={15} />
             </label>
             <div className="metric-switch" aria-label="Métrica">
-              <button
+              <AppButton
                 className={metric === "loadKg" ? "metric-active" : ""}
                 onClick={() => setMetric("loadKg")}
               >
                 Carga
-              </button>
-              <button
+              </AppButton>
+              <AppButton
                 className={metric === "repetitions" ? "metric-active" : ""}
                 onClick={() => setMetric("repetitions")}
               >
                 Reps
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
@@ -2191,7 +2087,7 @@ function RoutineEditor({
         updatedAt: Date.now(),
       });
     } catch {
-      setError("No se pudo guardar. Revisa el almacenamiento del dispositivo.");
+      setError("No se pudo guardar en Firestore. Inténtalo de nuevo.");
       setSaving(false);
     }
   };
@@ -2217,13 +2113,13 @@ function RoutineEditor({
               {routine.name ? "Editar rutina" : "Crear rutina"}
             </h2>
           </div>
-          <button
+          <AppButton
             className="icon-button modal-close"
             onClick={onCancel}
             aria-label="Cerrar editor"
           >
             <Icon name="close" size={20} />
-          </button>
+          </AppButton>
         </div>
 
         <form onSubmit={handleSave} className="routine-editor-form">
@@ -2291,7 +2187,7 @@ function RoutineEditor({
                       }
                     />
                   </label>
-                  <button
+                  <AppButton
                     type="button"
                     className="icon-button icon-button-danger"
                     aria-label={`Eliminar ejercicio ${exercise.name || exerciseIndex + 1}`}
@@ -2305,7 +2201,7 @@ function RoutineEditor({
                     }
                   >
                     <Icon name="trash" size={17} />
-                  </button>
+                  </AppButton>
                 </div>
 
                 <div className="editor-exercise-fields">
@@ -2430,7 +2326,7 @@ function RoutineEditor({
                           }))
                         }
                       />
-                      <button
+                      <AppButton
                         type="button"
                         className="icon-button set-remove-button"
                         aria-label={`Eliminar serie ${setIndex + 1}`}
@@ -2445,10 +2341,10 @@ function RoutineEditor({
                         }
                       >
                         <Icon name="close" size={15} />
-                      </button>
+                      </AppButton>
                     </div>
                   ))}
-                  <button
+                  <AppButton
                     type="button"
                     className="add-set-button"
                     onClick={() =>
@@ -2465,13 +2361,13 @@ function RoutineEditor({
                   >
                     <Icon name="plus" size={15} />
                     Añadir serie
-                  </button>
+                  </AppButton>
                 </div>
               </article>
             ))}
           </div>
 
-          <button
+          <AppButton
             type="button"
             className="add-exercise-button"
             onClick={addExercise}
@@ -2483,7 +2379,7 @@ function RoutineEditor({
               <strong>Añadir ejercicio</strong>
               <small>Escribe el nombre y configura tus series</small>
             </span>
-          </button>
+          </AppButton>
 
           {error && (
             <div className="editor-error" role="alert">
@@ -2493,24 +2389,24 @@ function RoutineEditor({
 
           <div className="editor-footer">
             <span>
-              <span className="footer-lock">◆</span> Se guarda únicamente en este dispositivo
+              <span className="footer-lock">◆</span> Se guarda en tu cuenta de Firebase
             </span>
             <div>
-              <button
+              <AppButton
                 type="button"
                 className="button button-quiet"
                 onClick={onCancel}
               >
                 Cancelar
-              </button>
-              <button
+              </AppButton>
+              <AppButton
                 className="button button-primary"
                 type="submit"
                 disabled={saving}
               >
                 <Icon name="check" size={17} />
                 {saving ? "Guardando..." : "Guardar rutina"}
-              </button>
+              </AppButton>
             </div>
           </div>
         </form>
@@ -2523,28 +2419,29 @@ function ExerciseImagePicker({
   image,
   onChange,
 }: {
-  image?: Blob;
-  onChange: (image?: Blob) => void;
+  image?: string;
+  onChange: (image?: string) => void;
 }) {
-  const previewUrl = useBlobUrl(image);
+  const previewUrl = image ?? "";
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
-      setError("Elige una imagen JPG, PNG, WebP o GIF.");
+    try {
+      const dataUrl = await imageFileToDataUrl(file);
+      onChange(dataUrl);
+      setError("");
+    } catch (imageError) {
+      setError(
+        imageError instanceof Error
+          ? imageError.message
+          : "No se pudo procesar la imagen.",
+      );
+    } finally {
       event.target.value = "";
-      return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError("La imagen debe pesar menos de 5 MB.");
-      event.target.value = "";
-      return;
-    }
-    setError("");
-    onChange(file);
   };
 
   return (
@@ -2560,7 +2457,7 @@ function ExerciseImagePicker({
               height={48}
               unoptimized
             />
-            <button
+            <AppButton
               type="button"
               aria-label="Quitar imagen"
               onClick={() => {
@@ -2569,17 +2466,17 @@ function ExerciseImagePicker({
               }}
             >
               <Icon name="close" size={13} />
-            </button>
+            </AppButton>
           </div>
         ) : (
-          <button
+          <AppButton
             type="button"
             className="image-picker-button"
             onClick={() => inputRef.current?.click()}
           >
             <Icon name="image" size={16} />
             Añadir imagen
-          </button>
+          </AppButton>
         )}
         <input
           ref={inputRef}

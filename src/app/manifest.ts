@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Forma — Entrenamiento personal",
     short_name: "Forma",
     description:
-      "Rutinas y progreso personal, guardados localmente en tu dispositivo.",
+      "Rutinas y progreso personal sincronizados con tu cuenta.",
     start_url: "/",
     scope: "/",
     display: "standalone",
