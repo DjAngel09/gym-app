@@ -2,35 +2,115 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/routines/{routineId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function signedIn() {
+      return request.auth != null;
     }
 
-    match /users/{userId}/sessions/{sessionId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function profileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
     }
 
-    match /users/{userId}/images/{imageId} {
-      allow read, delete: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly([
-          "data",
-          "owner",
-          "ownerId",
-          "exerciseId"
-        ])
-        && request.resource.data.keys().hasAll([
-          "data",
-          "owner",
-          "ownerId",
-          "exerciseId"
-        ])
-        && request.resource.data.data is string
-        && request.resource.data.data.size() <= 850000
-        && request.resource.data.owner in ["routine", "session"]
-        && request.resource.data.ownerId is string
-        && request.resource.data.exerciseId is string;
+    function profile(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data;
+    }
+
+    function canManageOwnRoutines(userId) {
+      return profileExists(userId)
+        && (
+          profile(userId).role == "coach"
+          || (
+            profile(userId).role == "student"
+            && !profile(userId).keys().hasAny(["trainerId"])
+          )
+        );
+    }
+
+    function isStudent(userId) {
+      return profileExists(userId) && profile(userId).role == "student";
+    }
+
+    function canRecordSessions(userId) {
+      return profileExists(userId)
+        && (
+          profile(userId).role == "student"
+          || profile(userId).role == "coach"
+        );
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update, delete: if false;
+
+      match /routines/{routineId} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create, update, delete:
+          if signedIn() && request.auth.uid == userId
+          && canManageOwnRoutines(userId);
+      }
+
+      match /sessions/{sessionId} {
+        allow read, write:
+          if signedIn() && request.auth.uid == userId
+          && canRecordSessions(userId);
+      }
+
+      match /images/{imageId} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create, update:
+          if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly([
+            "data",
+            "owner",
+            "ownerId",
+            "exerciseId"
+          ])
+          && request.resource.data.keys().hasAll([
+            "data",
+            "owner",
+            "ownerId",
+            "exerciseId"
+          ])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 850000
+          && request.resource.data.owner is string
+          && request.resource.data.ownerId is string
+          && request.resource.data.exerciseId is string
+          && (
+            (
+              request.resource.data.owner == "session"
+              && canRecordSessions(userId)
+            )
+            || (
+              request.resource.data.owner == "routine"
+              && canManageOwnRoutines(userId)
+            )
+          );
+        allow delete:
+          if signedIn()
+          && request.auth.uid == userId
+          && (
+            (
+              resource.data.owner == "session"
+              && canRecordSessions(userId)
+            )
+            || (
+              resource.data.owner == "routine"
+              && canManageOwnRoutines(userId)
+            )
+          );
+      }
+
+      match /assignedRoutines/{assignmentId} {
+        allow read: if signedIn()
+          && request.auth.uid == userId
+          && isStudent(userId);
+        allow write: if false;
+      }
+    }
+
+    match /studentPreEnrollments/{enrollmentId} {
+      allow read, write: if false;
     }
   }
 }

@@ -4,8 +4,8 @@ import Image from "next/image";
 import { AppButton } from "@/components/atoms/app-button";
 import { AppIcon as Icon, type IconName } from "@/components/atoms/app-icon";
 import { PageHeading } from "@/components/molecules/page-heading";
+import { SignOutButton } from "@/components/molecules/sign-out-button";
 import { StatCard } from "@/components/molecules/stat-card";
-import { SignInScreen } from "@/components/organisms/sign-in-screen";
 import { useAuth } from "@/components/providers/auth-provider";
 import {
   useCallback,
@@ -95,15 +95,14 @@ function notifyRestComplete() {
   }
 }
 
-export function WorkoutApp() {
-  const {
-    user,
-    loading: authLoading,
-    configured,
-    initializationError,
-    signInWithGoogle,
-    signOut,
-  } = useAuth();
+export function WorkoutPage({
+  readOnly = false,
+  onExit,
+}: {
+  readOnly?: boolean;
+  onExit?: () => void;
+}) {
+  const { user, profile } = useAuth();
   const [screen, setScreen] = useState<Screen>("home");
   const [routines, setRoutines] = useState<WorkoutRoutine[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
@@ -130,11 +129,11 @@ export function WorkoutApp() {
   );
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    if (!user || !profile) return;
 
     let mounted = true;
     Promise.all([
-      getRoutines(user.uid),
+      getRoutines(user.uid, Boolean(profile.trainerId)),
       getSavedSessions(user.uid),
       getActiveSession(user.uid),
     ])
@@ -161,7 +160,7 @@ export function WorkoutApp() {
     return () => {
       mounted = false;
     };
-  }, [authLoading, user]);
+  }, [profile, user]);
 
   useEffect(() => {
     const initializeBrowserState = () => {
@@ -320,6 +319,9 @@ export function WorkoutApp() {
   }, [toast]);
 
   const persistRoutine = async (routine: WorkoutRoutine) => {
+    if (readOnly) {
+      throw new Error("Tu entrenador administra estas rutinas.");
+    }
     if (!user) throw new Error("Inicia sesión para guardar tus rutinas.");
     try {
       await saveRoutineToDb(user.uid, routine);
@@ -345,6 +347,7 @@ export function WorkoutApp() {
   };
 
   const removeRoutine = async (routine: WorkoutRoutine) => {
+    if (readOnly) return;
     if (!user) {
       setStorageError("Inicia sesión para administrar tus rutinas.");
       return;
@@ -545,6 +548,11 @@ export function WorkoutApp() {
       event.target.value = "";
       return;
     }
+    if (readOnly) {
+      setStorageError("Tu entrenador administra las rutinas de esta cuenta.");
+      event.target.value = "";
+      return;
+    }
     if (!window.confirm("Restaurar reemplazará los datos actuales de tu cuenta. ¿Continuar?")) {
       event.target.value = "";
       return;
@@ -573,16 +581,6 @@ export function WorkoutApp() {
     }
   };
 
-  const handleSignOut = async () => {
-    try {
-      await signOut();
-    } catch (error) {
-      setStorageError(
-        error instanceof Error ? error.message : "No se pudo cerrar la sesión.",
-      );
-    }
-  };
-
   const weeklyCount = useMemo(() => {
     if (!currentDate) return 0;
     const weekStart = new Date(
@@ -599,6 +597,7 @@ export function WorkoutApp() {
       : 0;
 
   const startNewRoutine = (dayOfWeek = todayIndex) => {
+    if (readOnly) return;
     setEditingRoutine({
       id: createId(),
       name: "",
@@ -608,24 +607,11 @@ export function WorkoutApp() {
     });
   };
 
-  if (authLoading) {
-    return (
-      <main className="loading-screen">
-        <div className="loading-mark">
-          <Icon name="dumbbell" size={28} />
-        </div>
-        <p>Comprobando tu cuenta...</p>
-      </main>
-    );
-  }
-
   if (!user) {
     return (
-      <SignInScreen
-        configured={configured}
-        initializationError={initializationError}
-        onSignIn={signInWithGoogle}
-      />
+      <main className="loading-screen">
+        <p>Comprobando tu cuenta...</p>
+      </main>
     );
   }
 
@@ -680,6 +666,14 @@ export function WorkoutApp() {
             label="Mi progreso"
             onClick={() => setScreen("progress")}
           />
+          {onExit && (
+            <NavButton
+              active={false}
+              icon="arrow"
+              label="Alumnos"
+              onClick={onExit}
+            />
+          )}
         </nav>
 
         <div className="sidebar-spacer" />
@@ -704,13 +698,15 @@ export function WorkoutApp() {
           <Icon name="download" size={17} />
           Descargar respaldo
         </AppButton>
-        <AppButton
-          className="backup-button"
-          onClick={() => backupInputRef.current?.click()}
-        >
-          <Icon name="upload" size={17} />
-          Restaurar respaldo
-        </AppButton>
+        {!readOnly && (
+          <AppButton
+            className="backup-button"
+            onClick={() => backupInputRef.current?.click()}
+          >
+            <Icon name="upload" size={17} />
+            Restaurar respaldo
+          </AppButton>
+        )}
         <input
           ref={backupInputRef}
           type="file"
@@ -726,14 +722,6 @@ export function WorkoutApp() {
             <strong>{user.displayName ?? "Tu cuenta"}</strong>
             <small>{user.email}</small>
           </span>
-          <AppButton
-            className="backup-button"
-            aria-label="Cerrar sesión"
-            title="Cerrar sesión"
-            onClick={handleSignOut}
-          >
-            <Icon name="logout" size={17} />
-          </AppButton>
         </div>
       </aside>
 
@@ -761,6 +749,7 @@ export function WorkoutApp() {
               month: "short",
             }).format(currentDate)}
           </div>
+          <SignOutButton />
         </header>
 
         {storageError && (
@@ -799,6 +788,7 @@ export function WorkoutApp() {
             todayRoutines={todayRoutines}
             todayIndex={todayIndex}
             weeklyCount={weeklyCount}
+            readOnly={readOnly}
             onCreateRoutine={startNewRoutine}
             onStartWorkout={startWorkout}
             onEditRoutine={(routine) => setEditingRoutine(routine)}
@@ -811,6 +801,7 @@ export function WorkoutApp() {
           <RoutinesView
             currentDate={currentDate}
             routines={routines}
+            readOnly={readOnly}
             onCreateRoutine={startNewRoutine}
             onEditRoutine={(routine) => setEditingRoutine(routine)}
             onDeleteRoutine={removeRoutine}
@@ -892,7 +883,7 @@ export function WorkoutApp() {
         )}
       </nav>
 
-      {editingRoutine && (
+      {editingRoutine && !readOnly && (
         <RoutineEditor
           routine={editingRoutine}
           onCancel={() => setEditingRoutine(null)}
@@ -944,6 +935,7 @@ function Dashboard({
   todayRoutines,
   todayIndex,
   weeklyCount,
+  readOnly,
   onCreateRoutine,
   onStartWorkout,
   onEditRoutine,
@@ -956,6 +948,7 @@ function Dashboard({
   todayRoutines: WorkoutRoutine[];
   todayIndex: number;
   weeklyCount: number;
+  readOnly: boolean;
   onCreateRoutine: (day: number) => void;
   onStartWorkout: (routine: WorkoutRoutine) => void;
   onEditRoutine: (routine: WorkoutRoutine) => void;
@@ -983,8 +976,13 @@ function Dashboard({
           month: "long",
         }).format(currentDate)}
         title="Tu entrenamiento, a tu ritmo."
-        description="Cada sesión cuenta. Hoy es un buen día para avanzar."
+        description={
+          readOnly
+            ? "Tu entrenador organiza tus rutinas; puedes registrar tus sesiones."
+            : "Cada sesión cuenta. Hoy es un buen día para avanzar."
+        }
         action={
+          !readOnly && (
           <AppButton
             className="button button-primary"
             onClick={() => onCreateRoutine(todayIndex)}
@@ -992,6 +990,7 @@ function Dashboard({
             <Icon name="plus" size={17} />
             Nueva rutina
           </AppButton>
+          )
         }
       />
 
@@ -1081,13 +1080,15 @@ function Dashboard({
                       series
                     </span>
                   </div>
-                  <AppButton
-                    className="icon-button edit-routine-button"
-                    aria-label={`Editar ${routine.name}`}
-                    onClick={() => onEditRoutine(routine)}
-                  >
-                    <Icon name="edit" size={17} />
-                  </AppButton>
+                  {!readOnly && (
+                    <AppButton
+                      className="icon-button edit-routine-button"
+                      aria-label={`Editar ${routine.name}`}
+                      onClick={() => onEditRoutine(routine)}
+                    >
+                      <Icon name="edit" size={17} />
+                    </AppButton>
+                  )}
                   <AppButton
                     className="button button-dark"
                     onClick={() => onStartWorkout(routine)}
@@ -1104,16 +1105,24 @@ function Dashboard({
                 <Icon name="calendar" size={25} />
               </div>
               <div>
-                <strong>Tu día todavía está libre</strong>
-                <p>Crea una rutina o revisa los otros días de la semana.</p>
+                <strong>
+                  {readOnly ? "No tienes una rutina asignada para hoy" : "Tu día todavía está libre"}
+                </strong>
+                <p>
+                  {readOnly
+                    ? "Tu entrenador puede asignarte una rutina para este día."
+                    : "Crea una rutina o revisa los otros días de la semana."}
+                </p>
               </div>
-              <AppButton
-                className="button button-outline"
-                onClick={() => onCreateRoutine(todayIndex)}
-              >
-                <Icon name="plus" size={16} />
-                Crear rutina
-              </AppButton>
+              {!readOnly && (
+                <AppButton
+                  className="button button-outline"
+                  onClick={() => onCreateRoutine(todayIndex)}
+                >
+                  <Icon name="plus" size={16} />
+                  Crear rutina
+                </AppButton>
+              )}
             </div>
           )}
 
@@ -1206,7 +1215,7 @@ function Dashboard({
             <h2>Tu semana, en movimiento</h2>
           </div>
           <AppButton className="text-button" onClick={onGoToRoutines}>
-            Editar semana <Icon name="arrow" size={15} />
+            Ver semana <Icon name="arrow" size={15} />
           </AppButton>
         </div>
         <div className="week-strip">
@@ -1218,6 +1227,7 @@ function Dashboard({
               <AppButton
                 className={`week-day ${index === todayIndex ? "week-day-today" : ""}`}
                 key={day}
+                disabled={readOnly}
                 onClick={() =>
                   dayRoutines[0]
                     ? onEditRoutine(dayRoutines[0])
@@ -1249,6 +1259,7 @@ function Dashboard({
 function RoutinesView({
   currentDate,
   routines,
+  readOnly,
   onCreateRoutine,
   onEditRoutine,
   onDeleteRoutine,
@@ -1258,6 +1269,7 @@ function RoutinesView({
 }: {
   currentDate: Date;
   routines: WorkoutRoutine[];
+  readOnly: boolean;
   onCreateRoutine: (day: number) => void;
   onEditRoutine: (routine: WorkoutRoutine) => void;
   onDeleteRoutine: (routine: WorkoutRoutine) => void;
@@ -1270,9 +1282,13 @@ function RoutinesView({
       <PageHeading
         eyebrow="PLAN PERSONAL"
         title="Mis rutinas"
-        description="Organiza tus ejercicios a tu manera. Todo se guarda en tu cuenta."
+        description={
+          readOnly
+            ? "Tu entrenador administra estas rutinas. Puedes consultarlas e iniciar tu entrenamiento."
+            : "Organiza tus ejercicios a tu manera. Todo se guarda en tu cuenta."
+        }
         action={
-          <AppButton
+          !readOnly && <AppButton
             className="button button-primary"
             onClick={() => onCreateRoutine(weekdayIndex(currentDate))}
           >
@@ -1336,20 +1352,24 @@ function RoutinesView({
                         </span>
                       </div>
                       <div className="routine-list-actions">
-                        <AppButton
-                          className="icon-button"
-                          aria-label={`Editar ${routine.name}`}
-                          onClick={() => onEditRoutine(routine)}
-                        >
-                          <Icon name="edit" size={17} />
-                        </AppButton>
-                        <AppButton
-                          className="icon-button icon-button-danger"
-                          aria-label={`Eliminar ${routine.name}`}
-                          onClick={() => onDeleteRoutine(routine)}
-                        >
-                          <Icon name="trash" size={17} />
-                        </AppButton>
+                        {!readOnly && (
+                          <>
+                            <AppButton
+                              className="icon-button"
+                              aria-label={`Editar ${routine.name}`}
+                              onClick={() => onEditRoutine(routine)}
+                            >
+                              <Icon name="edit" size={17} />
+                            </AppButton>
+                            <AppButton
+                              className="icon-button icon-button-danger"
+                              aria-label={`Eliminar ${routine.name}`}
+                              onClick={() => onDeleteRoutine(routine)}
+                            >
+                              <Icon name="trash" size={17} />
+                            </AppButton>
+                          </>
+                        )}
                         <AppButton
                           className="button button-dark"
                           onClick={() => onStartWorkout(routine)}
@@ -1361,15 +1381,21 @@ function RoutinesView({
                     </article>
                   ))
                 ) : (
-                  <AppButton
-                    className="add-routine-row"
-                    onClick={() => onCreateRoutine(index)}
-                  >
-                    <span className="add-routine-plus">
-                      <Icon name="plus" size={17} />
+                  readOnly ? (
+                    <span className="add-routine-row">
+                      Sin rutina asignada
                     </span>
-                    Añadir una rutina para {day.toLowerCase()}
-                  </AppButton>
+                  ) : (
+                    <AppButton
+                      className="add-routine-row"
+                      onClick={() => onCreateRoutine(index)}
+                    >
+                      <span className="add-routine-plus">
+                        <Icon name="plus" size={17} />
+                      </span>
+                      Añadir una rutina para {day.toLowerCase()}
+                    </AppButton>
+                  )
                 )}
               </div>
             </section>
@@ -1389,13 +1415,15 @@ function RoutinesView({
               Añade los ejercicios que ya conoces, define tus series y deja que
               Forma registre cada avance.
             </p>
-            <AppButton
-              className="button button-primary"
-              onClick={() => onCreateRoutine(weekdayIndex(currentDate))}
-            >
-              <Icon name="plus" size={17} />
-              Crear mi primera rutina
-            </AppButton>
+            {!readOnly && (
+              <AppButton
+                className="button button-primary"
+                onClick={() => onCreateRoutine(weekdayIndex(currentDate))}
+              >
+                <Icon name="plus" size={17} />
+                Crear mi primera rutina
+              </AppButton>
+            )}
           </div>
         </div>
       )}
@@ -1412,10 +1440,12 @@ function RoutinesView({
           </p>
         </div>
         <div className="backup-section-actions">
-          <AppButton className="button button-outline" onClick={onRestoreBackup}>
-            <Icon name="upload" size={15} />
-            Restaurar
-          </AppButton>
+          {!readOnly && (
+            <AppButton className="button button-outline" onClick={onRestoreBackup}>
+              <Icon name="upload" size={15} />
+              Restaurar
+            </AppButton>
+          )}
           <AppButton className="button button-dark" onClick={onExportBackup}>
             <Icon name="download" size={15} />
             Descargar

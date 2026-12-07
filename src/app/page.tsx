@@ -1,5 +1,5 @@
-import { WorkoutApp } from "@/components/workout-app";
+import { RoleRouterPage } from "@/components/pages/role-router-page";
 
 export default function Home() {
-  return <WorkoutApp />;
+  return <RoleRouterPage />;
 }
