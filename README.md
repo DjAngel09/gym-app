@@ -12,6 +12,7 @@ npm run dev
 ```
 
 Abre `http://localhost:3000`. Configura las variables `NEXT_PUBLIC_FIREBASE_*` del archivo `.env.local` (consulta `.env.example`) antes de iniciar la app.
+Para los endpoints de roles, añade también `FIREBASE_SERVICE_ACCOUNT` con el JSON de la cuenta de servicio en una sola línea a `.env.local`. No subas ese archivo ni compartas el JSON. Reinicia `npm run dev` después de cambiar variables de entorno.
 
 Para probar el build de producción:
 
@@ -31,9 +32,19 @@ npm start
    npx firebase-tools deploy --only firestore:rules --project gym-app-3941f
    ```
 
-4. Configura en Vercel las mismas variables `NEXT_PUBLIC_FIREBASE_*` usadas en `.env.local` y vuelve a desplegar.
+4. Crea una cuenta de servicio en **Configuración del proyecto → Cuentas de servicio** y asigna sus permisos mínimos para Firebase Authentication y Cloud Firestore. Guarda su JSON privado fuera del repositorio y configura su contenido completo en la variable de servidor `FIREBASE_SERVICE_ACCOUNT`. No lo agregues a Git ni lo uses como variable `NEXT_PUBLIC_*`.
+5. Configura en Vercel las variables `NEXT_PUBLIC_FIREBASE_*` y `FIREBASE_SERVICE_ACCOUNT`, y vuelve a desplegar.
+6. Inicia sesión una vez con la cuenta que será administradora. En Firestore, cambia manualmente `users/{uid}.role` de `student` a `admin`. El UID está disponible en Firebase Authentication. Las reglas impiden que el navegador cambie roles.
 
 La configuración web de Firebase se entrega al navegador y no es una contraseña; las reglas de Firestore son las que protegen los datos, aislándolos por UID. No se inicializa Firebase Analytics en esta integración.
+
+## Roles y asignación de alumnos
+
+- Toda cuenta nueva comienza como `student`. Un administrador puede convertir alumnos sin entrenador en `coach` desde el panel de usuarios.
+- El entrenador registra el correo exacto de Google del alumno en su espacio y le avisa por otro medio. No se envían correos desde Forma. Cuando el alumno inicia sesión con ese correo verificado, se vincula automáticamente; si ya tenía cuenta, el vínculo se aplica al registrarlo.
+- Un alumno vinculado a un entrenador puede consultar e iniciar las rutinas asignadas, pero no crear ni editar rutinas propias mientras siga vinculado. Puede seguir registrando sesiones y progreso.
+- Al quitar el rol de entrenador, las cuentas de sus alumnos se desvinculan y las rutinas asignadas se conservan como rutinas personales. No se eliminan cuentas de Google.
+- La cuenta de servicio es necesaria para los endpoints protegidos de administración, inscripción y asignación. Configúrala también en cada entorno de despliegue (Preview y Production).
 
 ## Datos e imágenes
 
@@ -48,9 +59,10 @@ La configuración web de Firebase se entrega al navegador y no es una contraseñ
 - `src/theme/theme.ts` centraliza los tokens visuales y los valores predeterminados de Material UI.
 - `src/components/providers/` integra Material UI con el App Router de Next.js.
 - `src/components/atoms/` contiene piezas reutilizables de interfaz, como botones e iconos.
-- `src/components/molecules/` reúne componentes compuestos, como encabezados y tarjetas de métricas.
-- `src/components/organisms/` contiene secciones completas, como la pantalla de acceso.
-- `src/components/workout-app.tsx` conserva el estado y los flujos principales de entrenamiento.
+- `src/components/molecules/` reúne componentes compuestos, como encabezados, filas de usuario y formularios.
+- `src/components/organisms/` contiene secciones completas de trabajo, acceso y administración.
+- `src/components/templates/` proporciona estructura compartida para las áreas de usuario.
+- `src/components/pages/` organiza las vistas por rol y la pantalla de entrenamiento.
 - `src/lib/firebase/` configura los clientes de Firebase; `src/lib/firestore-db.ts` encapsula el acceso a Firestore.
 
 Al añadir interfaz, reutiliza primero el tema y los componentes atómicos; evita introducir colores o controles duplicados en cada vista.

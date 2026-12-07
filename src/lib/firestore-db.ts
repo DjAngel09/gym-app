@@ -22,6 +22,10 @@ import type {
 } from "@/lib/workout-types";
 
 type ImageOwner = "routine" | "session";
+export type WorkoutRoutineSummary = Pick<
+  WorkoutRoutine,
+  "id" | "name" | "dayOfWeek"
+>;
 type StoredExercise = {
   image?: string;
 };
@@ -205,13 +209,28 @@ async function deleteImageDocuments(uid: string, ids: string[]) {
   }
 }
 
-export async function getRoutines(uid: string): Promise<WorkoutRoutine[]> {
-  const snapshot = await getDocs(
-    query(userCollection(uid, ROUTINE_COLLECTION), orderBy("dayOfWeek")),
-  );
-  const routines = snapshot.docs.map(routineFromSnapshot);
+export async function getRoutines(
+  uid: string,
+  includeAssigned = false,
+): Promise<WorkoutRoutine[]> {
+  const [routineSnapshot, assignedSnapshot] = await Promise.all([
+    getDocs(
+      query(userCollection(uid, ROUTINE_COLLECTION), orderBy("dayOfWeek")),
+    ),
+    includeAssigned
+      ? getDocs(
+          collection(getFirebaseFirestore(), "users", uid, "assignedRoutines"),
+        )
+      : Promise.resolve(undefined),
+  ]);
+  const routines = routineSnapshot.docs.map(routineFromSnapshot);
+  const assignedRoutines =
+    assignedSnapshot?.docs.map((snapshot) =>
+      routineFromSnapshot(snapshot as QueryDocumentSnapshot<DocumentData>),
+    ) ?? [];
+  const allRoutines = [...routines, ...assignedRoutines];
   const hydrated = await Promise.all(
-    routines.map((routine) =>
+    allRoutines.map((routine) =>
       hydrateImages(uid, "routine", routine.id, routine),
     ),
   );
@@ -220,6 +239,25 @@ export async function getRoutines(uid: string): Promise<WorkoutRoutine[]> {
       left.dayOfWeek - right.dayOfWeek ||
       left.name.localeCompare(right.name),
   );
+}
+
+export async function getRoutineSummaries(
+  uid: string,
+): Promise<WorkoutRoutineSummary[]> {
+  const snapshot = await getDocs(
+    query(userCollection(uid, ROUTINE_COLLECTION), orderBy("dayOfWeek")),
+  );
+  return snapshot.docs.map((routineSnapshot) => {
+    const data = routineSnapshot.data();
+    if (typeof data.name !== "string" || typeof data.dayOfWeek !== "number") {
+      throw new Error("Firestore contiene una rutina con formato inválido.");
+    }
+    return {
+      id: routineSnapshot.id,
+      name: data.name,
+      dayOfWeek: data.dayOfWeek,
+    };
+  });
 }
 
 export async function saveRoutine(
